@@ -55,7 +55,9 @@ import java.util.stream.Stream;
  * <p>After {@code create}/{@code update} persist or merge the entity, the response is built by
  * re-querying via {@link #find(Object)} rather than mapping the in-memory entity directly — one
  * extra query per write, in exchange for a single {@link #mapOutput(Object)} used consistently by
- * every operation, read or write. Listing/paging is unaffected: it still costs exactly one query.</p>
+ * every operation, read or write. Listing/paging is unaffected: it still costs exactly one query.
+ * A subclass operation that goes on working with the entity uses {@link #createEntity(Object)} or
+ * {@link #updateEntity(Object, Object)} instead, and builds its response once, at the end.</p>
  *
  * <p>Search and RSQL predicates come from a {@link SearchPredicateBuilder} — by default
  * {@code omni-search-jpa} via {@link OmniSearchPredicateAdapter}; supply your own to change the
@@ -285,12 +287,45 @@ public abstract class JpaProjectedCrudProvider<ENTITY, ID, PROJECTION, INPUT, OU
     /**
      * {@inheritDoc}
      *
-     * <p>Persists a new entity mapped from {@code input}, then builds the response by calling
-     * {@link #find(Object)} on the entity's generated identifier — the same projection query and
-     * {@link #mapOutput(Object)} used by every read.</p>
+     * <p>Persists a new entity mapped from {@code input} via {@link #createEntity(Object)}, then
+     * builds the response by calling {@link #find(Object)} on the entity's generated identifier —
+     * the same projection query and {@link #mapOutput(Object)} used by every read.</p>
      */
     @Override
     public OUTPUT create(@NotNull @Valid INPUT input) {
+        return withTransaction(() -> {
+            var created = createEntity(input);
+            return find(idOf(created));
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Applies {@code input} via {@link #updateEntity(Object, Object)}, then builds the response
+     * via {@link #find(Object)} rather than mapping the in-memory entity.</p>
+     */
+    @Override
+    public OUTPUT update(@NotNull ID id, @NotNull @Valid INPUT input) throws NotFoundEntityException {
+        return withTransaction(() -> {
+            updateEntity(id, input);
+            return find(id);
+        });
+    }
+
+    /**
+     * The write half of {@link #create(Object)}: maps {@code input} into a new entity and persists
+     * it, with the same hooks and events, and builds no response.
+     *
+     * <p>For subclass operations that keep working on the managed entity — create and then
+     * register, issue or post it — and build their response once, at the end. Runs in the caller's
+     * transaction, or in its own if there is none.</p>
+     *
+     * @param input the input DTO
+     * @return the persisted, managed entity
+     * @throws ReadOnlyException if the provider is read-only
+     */
+    protected ENTITY createEntity(INPUT input) {
         ReadOnlyProvider.rejectWrite(this);
         return withTransaction(() -> {
             var entity = newEntity();
@@ -304,18 +339,22 @@ public abstract class JpaProjectedCrudProvider<ENTITY, ID, PROJECTION, INPUT, OU
             events.onAfterCreate(input, created);
             events.eachEntity(created);
 
-            return find(idOf(created));
+            return created;
         });
     }
 
     /**
-     * {@inheritDoc}
+     * The write half of {@link #update(Object, Object)}: loads the entity via
+     * {@link #loadForMutation(Object)} and applies {@code input}, with the same hooks and events,
+     * and builds no response. Runs in the caller's transaction, or in its own if there is none.
      *
-     * <p>Loads the entity for mutation via {@link #loadForMutation(Object)}, applies {@code input},
-     * then builds the response via {@link #find(Object)} rather than mapping the in-memory entity.</p>
+     * @param id    the identifier of the entity to update
+     * @param input the input DTO
+     * @return the updated, managed entity
+     * @throws NotFoundEntityException if no entity matches the given identifier
+     * @throws ReadOnlyException       if the provider is read-only
      */
-    @Override
-    public OUTPUT update(@NotNull ID id, @NotNull @Valid INPUT input) throws NotFoundEntityException {
+    protected ENTITY updateEntity(ID id, INPUT input) throws NotFoundEntityException {
         ReadOnlyProvider.rejectWrite(this);
         return withTransaction(() -> {
             var entity = loadForMutation(id);
@@ -329,7 +368,7 @@ public abstract class JpaProjectedCrudProvider<ENTITY, ID, PROJECTION, INPUT, OU
             events.onAfterUpdate(input, updated);
             events.eachEntity(updated);
 
-            return find(id);
+            return updated;
         });
     }
 

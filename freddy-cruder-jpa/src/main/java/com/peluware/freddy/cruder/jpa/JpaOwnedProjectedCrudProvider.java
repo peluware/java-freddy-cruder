@@ -280,12 +280,46 @@ public abstract class JpaOwnedProjectedCrudProvider<ENTITY, OWNER_ID, ID, PROJEC
     /**
      * {@inheritDoc}
      *
-     * <p>Persists a new entity mapped from {@code input}, then builds the response by calling
-     * {@link #find(Object, Object)} on the owner and the entity's generated identifier — the same
-     * projection query and {@link #mapOutput(Object, Object)} used by every read.</p>
+     * <p>Persists a new entity mapped from {@code input} via {@link #createEntity(Object, Object)},
+     * then builds the response by calling {@link #find(Object, Object)} on the owner and the
+     * entity's generated identifier — the same projection query and
+     * {@link #mapOutput(Object, Object)} used by every read.</p>
      */
     @Override
     public OUTPUT create(@NotNull OWNER_ID ownerId, @NotNull @Valid INPUT input) throws NotFoundException {
+        return withTransaction(() -> {
+            var created = createEntity(ownerId, input);
+            return find(ownerId, idOf(created));
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Applies {@code input} via {@link #updateEntity(Object, Object, Object)}, then builds the
+     * response via {@link #find(Object, Object)} rather than mapping the in-memory entity.</p>
+     */
+    @Override
+    public OUTPUT update(@NotNull OWNER_ID ownerId, @NotNull ID id, @NotNull @Valid INPUT input) throws NotFoundException {
+        return withTransaction(() -> {
+            updateEntity(ownerId, id, input);
+            return find(ownerId, id);
+        });
+    }
+
+    /**
+     * The write half of {@link #create(Object, Object)}: maps {@code input} into a new entity of
+     * the owner and persists it, with the same hooks and events, and builds no response.
+     *
+     * <p>For subclass operations that keep working on the managed entity and build their response
+     * once, at the end. Runs in the caller's transaction, or in its own if there is none.</p>
+     *
+     * @param ownerId the owner identifier
+     * @param input   the input DTO
+     * @return the persisted, managed entity
+     * @throws ReadOnlyException if the provider is read-only
+     */
+    protected ENTITY createEntity(OWNER_ID ownerId, INPUT input) {
         ReadOnlyProvider.rejectWrite(this);
         return withTransaction(() -> {
             var entity = newEntity();
@@ -299,19 +333,24 @@ public abstract class JpaOwnedProjectedCrudProvider<ENTITY, OWNER_ID, ID, PROJEC
             events.onAfterCreate(input, created);
             events.eachEntity(created);
 
-            return find(ownerId, idOf(created));
+            return created;
         });
     }
 
     /**
-     * {@inheritDoc}
+     * The write half of {@link #update(Object, Object, Object)}: loads the entity via
+     * {@link #loadForMutation(Object, Object)} and applies {@code input}, with the same hooks and
+     * events, and builds no response. Runs in the caller's transaction, or in its own if there is
+     * none.
      *
-     * <p>Loads the entity for mutation via {@link #loadForMutation(Object, Object)}, applies
-     * {@code input}, then builds the response via {@link #find(Object, Object)} rather than mapping
-     * the in-memory entity.</p>
+     * @param ownerId the owner identifier
+     * @param id      the identifier of the entity to update
+     * @param input   the input DTO
+     * @return the updated, managed entity
+     * @throws NotFoundEntityException if no entity of the owner matches the given identifier
+     * @throws ReadOnlyException       if the provider is read-only
      */
-    @Override
-    public OUTPUT update(@NotNull OWNER_ID ownerId, @NotNull ID id, @NotNull @Valid INPUT input) throws NotFoundException {
+    protected ENTITY updateEntity(OWNER_ID ownerId, ID id, INPUT input) throws NotFoundEntityException {
         ReadOnlyProvider.rejectWrite(this);
         return withTransaction(() -> {
             var entity = loadForMutation(ownerId, id);
@@ -325,7 +364,7 @@ public abstract class JpaOwnedProjectedCrudProvider<ENTITY, OWNER_ID, ID, PROJEC
             events.onAfterUpdate(input, updated);
             events.eachEntity(updated);
 
-            return find(ownerId, id);
+            return updated;
         });
     }
 

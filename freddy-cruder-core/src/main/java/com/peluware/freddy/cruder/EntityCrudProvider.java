@@ -265,22 +265,50 @@ public abstract class EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> implements C
         preProcess(CrudOperation.CREATE);
 
         var result = withTransaction(() -> {
-            var entity = newEntity();
-
-            mapInput(input, entity, true);
-            events.onBeforeCreate(input, entity);
-
-            var created = internalCreate(entity);
-            afterCreate(input, created);
-
-            events.onAfterCreate(input, created);
-            events.eachEntity(created);
-
+            var created = writeCreate(input);
             return mapOutput(created);
         });
 
         postProcess(CrudOperation.CREATE);
         return result;
+    }
+
+    /**
+     * The write half of {@link #create(Object)}: the same workflow, with the same pre- and
+     * post-processing, hooks and events, returning the persisted entity instead of mapping it to
+     * {@code OUTPUT}.
+     *
+     * <p>For subclass operations that keep working on the entity — create and then register, issue
+     * or post it — and build their response once, at the end. Runs in the caller's transaction, or
+     * in its own if there is none.</p>
+     *
+     * @param input the input DTO
+     * @return the persisted entity
+     * @throws ReadOnlyException if the provider is read-only
+     */
+    protected ENTITY createEntity(INPUT input) {
+        ReadOnlyProvider.rejectWrite(this);
+        preProcess(CrudOperation.CREATE);
+
+        var created = withTransaction(() -> writeCreate(input));
+
+        postProcess(CrudOperation.CREATE);
+        return created;
+    }
+
+    private ENTITY writeCreate(INPUT input) {
+        var entity = newEntity();
+
+        mapInput(input, entity, true);
+        events.onBeforeCreate(input, entity);
+
+        var created = internalCreate(entity);
+        afterCreate(input, created);
+
+        events.onAfterCreate(input, created);
+        events.eachEntity(created);
+
+        return created;
     }
 
     /**
@@ -304,22 +332,48 @@ public abstract class EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> implements C
         preProcess(CrudOperation.UPDATE);
 
         var result = withTransaction(() -> {
-            var entity = internalFind(id);
-
-            mapInput(input, entity, false);
-            events.onBeforeUpdate(input, entity);
-
-            var updated = internalUpdate(entity);
-            afterUpdate(input, updated);
-
-            events.onAfterUpdate(input, updated);
-            events.eachEntity(updated);
-
+            var updated = writeUpdate(id, input);
             return mapOutput(updated);
         });
 
         postProcess(CrudOperation.UPDATE);
         return result;
+    }
+
+    /**
+     * The write half of {@link #update(Object, Object)}: the same workflow, with the same pre- and
+     * post-processing, hooks and events, returning the updated entity instead of mapping it to
+     * {@code OUTPUT}. Runs in the caller's transaction, or in its own if there is none.
+     *
+     * @param id    the identifier of the entity to update
+     * @param input the input DTO
+     * @return the updated entity
+     * @throws NotFoundEntityException if no entity matches the given identifier
+     * @throws ReadOnlyException       if the provider is read-only
+     */
+    protected ENTITY updateEntity(ID id, INPUT input) throws NotFoundEntityException {
+        ReadOnlyProvider.rejectWrite(this);
+        preProcess(CrudOperation.UPDATE);
+
+        var updated = withTransaction(() -> writeUpdate(id, input));
+
+        postProcess(CrudOperation.UPDATE);
+        return updated;
+    }
+
+    private ENTITY writeUpdate(ID id, INPUT input) {
+        var entity = internalFind(id);
+
+        mapInput(input, entity, false);
+        events.onBeforeUpdate(input, entity);
+
+        var updated = internalUpdate(entity);
+        afterUpdate(input, updated);
+
+        events.onAfterUpdate(input, updated);
+        events.eachEntity(updated);
+
+        return updated;
     }
 
     /**

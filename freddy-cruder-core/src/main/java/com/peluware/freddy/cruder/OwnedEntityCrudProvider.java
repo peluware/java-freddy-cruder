@@ -258,22 +258,51 @@ public abstract class OwnedEntityCrudProvider<ENTITY, OWNER_ID, ID, INPUT, OUTPU
         preProcess(CrudOperation.CREATE);
 
         var result = withTransaction(() -> {
-            var entity = newEntity();
-
-            mapInput(ownerId, input, entity, true);
-            events.onBeforeCreate(input, entity);
-
-            var created = internalCreate(ownerId, entity);
-            afterCreate(ownerId, input, created);
-
-            events.onAfterCreate(input, created);
-            events.eachEntity(created);
-
+            var created = writeCreate(ownerId, input);
             return mapOutput(ownerId, created);
         });
 
         postProcess(CrudOperation.CREATE);
         return result;
+    }
+
+    /**
+     * The write half of {@link #create(Object, Object)}: the same workflow within the owner's
+     * scope, with the same pre- and post-processing, hooks and events, returning the persisted
+     * entity instead of mapping it to {@code OUTPUT}.
+     *
+     * <p>For subclass operations that keep working on the entity and build their response once, at
+     * the end. Runs in the caller's transaction, or in its own if there is none.</p>
+     *
+     * @param ownerId the owner identifier
+     * @param input   the input DTO
+     * @return the persisted entity
+     * @throws NotFoundException if the owner does not exist
+     * @throws ReadOnlyException if the provider is read-only
+     */
+    protected ENTITY createEntity(OWNER_ID ownerId, INPUT input) throws NotFoundException {
+        ReadOnlyProvider.rejectWrite(this);
+        preProcess(CrudOperation.CREATE);
+
+        var created = withTransaction(() -> writeCreate(ownerId, input));
+
+        postProcess(CrudOperation.CREATE);
+        return created;
+    }
+
+    private ENTITY writeCreate(OWNER_ID ownerId, INPUT input) {
+        var entity = newEntity();
+
+        mapInput(ownerId, input, entity, true);
+        events.onBeforeCreate(input, entity);
+
+        var created = internalCreate(ownerId, entity);
+        afterCreate(ownerId, input, created);
+
+        events.onAfterCreate(input, created);
+        events.eachEntity(created);
+
+        return created;
     }
 
     /**
@@ -297,22 +326,50 @@ public abstract class OwnedEntityCrudProvider<ENTITY, OWNER_ID, ID, INPUT, OUTPU
         preProcess(CrudOperation.UPDATE);
 
         var result = withTransaction(() -> {
-            var entity = internalFind(ownerId, id);
-
-            mapInput(ownerId, input, entity, false);
-            events.onBeforeUpdate(input, entity);
-
-            var updated = internalUpdate(ownerId, entity);
-            afterUpdate(ownerId, input, updated);
-
-            events.onAfterUpdate(input, updated);
-            events.eachEntity(updated);
-
+            var updated = writeUpdate(ownerId, id, input);
             return mapOutput(ownerId, updated);
         });
 
         postProcess(CrudOperation.UPDATE);
         return result;
+    }
+
+    /**
+     * The write half of {@link #update(Object, Object, Object)}: the same workflow within the
+     * owner's scope, with the same pre- and post-processing, hooks and events, returning the updated
+     * entity instead of mapping it to {@code OUTPUT}. Runs in the caller's transaction, or in its
+     * own if there is none.
+     *
+     * @param ownerId the owner identifier
+     * @param id      the identifier of the entity to update
+     * @param input   the input DTO
+     * @return the updated entity
+     * @throws NotFoundException if the owner or the entity does not exist
+     * @throws ReadOnlyException if the provider is read-only
+     */
+    protected ENTITY updateEntity(OWNER_ID ownerId, ID id, INPUT input) throws NotFoundException {
+        ReadOnlyProvider.rejectWrite(this);
+        preProcess(CrudOperation.UPDATE);
+
+        var updated = withTransaction(() -> writeUpdate(ownerId, id, input));
+
+        postProcess(CrudOperation.UPDATE);
+        return updated;
+    }
+
+    private ENTITY writeUpdate(OWNER_ID ownerId, ID id, INPUT input) {
+        var entity = internalFind(ownerId, id);
+
+        mapInput(ownerId, input, entity, false);
+        events.onBeforeUpdate(input, entity);
+
+        var updated = internalUpdate(ownerId, entity);
+        afterUpdate(ownerId, input, updated);
+
+        events.onAfterUpdate(input, updated);
+        events.eachEntity(updated);
+
+        return updated;
     }
 
     /**
