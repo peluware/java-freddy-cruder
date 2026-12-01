@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [5.1.0] — 2026-12-01
+
+Adds the write half of `create`/`update` to every provider, and lock, flush and hint settings on
+`JpaResult`. Nothing changes for existing callers.
+
+### Added
+
+#### `freddy-cruder-core`
+
+- `EntityCrudProvider.createEntity(INPUT)` and `updateEntity(ID, INPUT)` — the write half of
+  `create`/`update`, with the same `preProcess`/`postProcess`, hooks and events, returning the entity
+  instead of mapping it with `mapOutput`. `OwnedEntityCrudProvider` gets the owned counterparts.
+  Every provider built on them (JPA, MongoDB, in-memory, Spring Data) inherits them; `create` and
+  `update` behave exactly as before.
+
+#### `freddy-cruder-jpa`
+
+- `JpaResult.withLockMode(LockModeType)`, `withFlushMode(FlushModeType)` and `withHints(Map)` —
+  configure the query before the result materializes it, and chain:
+  `JpaResult.<Invoice>firstOrThrow(notFound).withLockMode(PESSIMISTIC_WRITE)` replaces
+  `query -> JpaResult.<Invoice>firstOrThrow(notFound).result(query.setLockMode(PESSIMISTIC_WRITE))`.
+  `withHints` wraps the result in `JpaResultHints`.
+- `JpaProjectedCrudProvider.createEntity(INPUT)` and `updateEntity(ID, INPUT)` — the write half of
+  `create`/`update`, with the same hooks and events, returning the managed entity without building
+  a response. A subclass operation that creates and then registers, issues or posts no longer
+  pays for a `find` it throws away. `JpaOwnedProjectedCrudProvider` gets the owned counterparts.
+  `create` and `update` keep their contract and are now built on them.
+
 ## [5.0.0] — 2026-11-24
 
 Reshapes how JPA queries take hints and how a transaction is run, and makes the filter of the
