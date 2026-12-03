@@ -39,13 +39,15 @@ import org.jspecify.annotations.Nullable;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.stream.Gatherers;
 import java.util.stream.Stream;
 
 /**
  * Owned-resource counterpart of {@link JpaProjectedCrudProvider}: a {@link OwnedCrudProvider} scoped
- * to an owner via {@link #buildOwnerPredicate}, that reads through a two-stage pipeline —
- * {@code page}/{@code find}/{@code list} select {@code PROJECTION} through {@link #selection()}, then
- * {@link #mapOutput(Object, Object)} turns each row into {@code OUTPUT} — while {@code count}/
+ * to an owner via {@link #buildOwnerPredicate}, that reads through a three-stage pipeline —
+ * {@code page}/{@code find}/{@code list}/{@code stream} select {@code PROJECTION} through
+ * {@link #selection()}, {@link #mapOutput(Object, Object)} turns each row into {@code OUTPUT}, and
+ * {@link #completeOutputs(Object, List)} completes the outputs as a batch — while {@code count}/
  * {@code exists} operate on the entity source directly, and writes operate on the real, managed
  * {@code ENTITY}. Same trade-off as the non-owned version — after a write, the response is built by
  * re-querying via {@link #find(Object, Object)} rather than mapping the in-memory entity directly:
@@ -182,8 +184,7 @@ public abstract class JpaOwnedProjectedCrudProvider<ENTITY, OWNER_ID, ID, PROJEC
                 getQueryHints()
             )
         );
-        var mapped = content.stream().map(projection -> mapOutput(ownerId, projection)).toList();
-        return Page.deferred(mapped, pagination, sort, () -> count(ownerId, search, query));
+        return Page.deferred(outputsOf(ownerId, content), pagination, sort, () -> count(ownerId, search, query));
     }
 
     @Override
@@ -203,7 +204,7 @@ public abstract class JpaOwnedProjectedCrudProvider<ENTITY, OWNER_ID, ID, PROJEC
                 getQueryHints()
             )
         );
-        return content.stream().map(projection -> mapOutput(ownerId, projection)).toList();
+        return outputsOf(ownerId, content);
     }
 
     /**
@@ -211,19 +212,24 @@ public abstract class JpaOwnedProjectedCrudProvider<ENTITY, OWNER_ID, ID, PROJEC
      * ({@link jakarta.persistence.TypedQuery#getResultStream()}) — same selection, filter and
      * grouping as {@link #list}, just not collected; nothing is loaded until the returned stream
      * is consumed.
+     *
+     * <p>Rows are read {@link #streamWindow()} at a time: each window is read whole, then mapped
+     * and passed to {@link #completeOutputs(Object, List)} as one batch.</p>
      */
     @Override
     public Stream<OUTPUT> stream(@NotNull OWNER_ID ownerId, @Nullable String search, @Nullable String query, Sort sort) {
         return JpaTransactionRunners.installed().runStream(entityManager, () -> JpaQueryExecutor.exec(
-            entityManager,
-            JpaCriteria.of(projectionClass),
-            JpaSource.root(entityClass),
-            selection(),
-            filtered(ownerPredicate(ownerId).and(searchPredicate(search, query))),
-            groupBy(),
-            JpaOrder.by(sort),
-            new JpaResultHints<>(JpaResult.stream(), getQueryHints())
-        )).map(projection -> mapOutput(ownerId, projection));
+                entityManager,
+                JpaCriteria.of(projectionClass),
+                JpaSource.root(entityClass),
+                selection(),
+                filtered(ownerPredicate(ownerId).and(searchPredicate(search, query))),
+                groupBy(),
+                JpaOrder.by(sort),
+                new JpaResultHints<>(JpaResult.stream(), getQueryHints())
+            ))
+            .gather(Gatherers.windowFixed(streamWindow()))
+            .flatMap(window -> outputsOf(ownerId, window).stream());
     }
 
     @Override
@@ -242,7 +248,9 @@ public abstract class JpaOwnedProjectedCrudProvider<ENTITY, OWNER_ID, ID, PROJEC
                 getQueryHints()
             )
         );
-        return mapOutput(ownerId, projection);
+        var output = mapOutput(ownerId, projection);
+        completeOutputs(ownerId, List.of(output));
+        return output;
     }
 
     @Override
@@ -414,6 +422,40 @@ public abstract class JpaOwnedProjectedCrudProvider<ENTITY, OWNER_ID, ID, PROJEC
      * @return the mapped output
      */
     protected abstract OUTPUT mapOutput(OWNER_ID ownerId, PROJECTION projection);
+
+    /**
+     * Completes a batch of outputs already mapped by {@link #mapOutput(Object, Object)}, before they
+     * are returned, given the owner they were read under. Every read passes through here — the
+     * page, the list, the single output of {@code find} and each window of {@code stream} — and so
+     * do {@code create} and {@code update}, which build their response through {@code find}.
+     * Does nothing by default.
+     *
+     * <p>Override it to fill in, on each output, what one query can serve for the whole batch, such
+     * as a balance per row read from another table. The list cannot be modified: outputs are
+     * completed in place.</p>
+     *
+     * @param ownerId the identifier of the owning resource the outputs were read under
+     * @param outputs the mapped outputs, in the order they were read
+     */
+    protected void completeOutputs(OWNER_ID ownerId, List<OUTPUT> outputs) {
+    }
+
+    /**
+     * How many rows {@link #stream} reads before mapping them and passing them, as one batch, to
+     * {@link #completeOutputs(Object, List)}. Every row of a window is read before any of them is
+     * mapped.
+     *
+     * @return the window size, positive; 1 by default, which maps and completes each row as it is read
+     */
+    protected int streamWindow() {
+        return 1;
+    }
+
+    private List<OUTPUT> outputsOf(OWNER_ID ownerId, List<PROJECTION> rows) {
+        var outputs = rows.stream().map(projection -> mapOutput(ownerId, projection)).toList();
+        completeOutputs(ownerId, outputs);
+        return outputs;
+    }
 
     /**
      * Maps the contents of the input DTO into the given entity instance.

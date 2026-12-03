@@ -66,7 +66,7 @@ Add the module you need to your `pom.xml`. Each module transitively includes its
 <dependency>
     <groupId>com.peluware</groupId>
     <artifactId>freddy-cruder-core</artifactId>
-    <version>5.1.0</version>
+    <version>5.2.0</version>
 </dependency>
 ```
 
@@ -77,7 +77,7 @@ Add the module you need to your `pom.xml`. Each module transitively includes its
 <dependency>
     <groupId>com.peluware</groupId>
     <artifactId>freddy-cruder-jpa</artifactId>
-    <version>5.1.0</version>
+    <version>5.2.0</version>
 </dependency>
 ```
 
@@ -88,7 +88,7 @@ Add the module you need to your `pom.xml`. Each module transitively includes its
 <dependency>
     <groupId>com.peluware</groupId>
     <artifactId>freddy-cruder-spring-data</artifactId>
-    <version>5.1.0</version>
+    <version>5.2.0</version>
 </dependency>
 ```
 
@@ -99,7 +99,7 @@ Add the module you need to your `pom.xml`. Each module transitively includes its
 <dependency>
     <groupId>com.peluware</groupId>
     <artifactId>freddy-cruder-spring-data-jpa</artifactId>
-    <version>5.1.0</version>
+    <version>5.2.0</version>
 </dependency>
 ```
 
@@ -110,7 +110,7 @@ Add the module you need to your `pom.xml`. Each module transitively includes its
 <dependency>
     <groupId>com.peluware</groupId>
     <artifactId>freddy-cruder-mongodb</artifactId>
-    <version>5.1.0</version>
+    <version>5.2.0</version>
 </dependency>
 ```
 
@@ -121,7 +121,7 @@ Add the module you need to your `pom.xml`. Each module transitively includes its
 <dependency>
     <groupId>com.peluware</groupId>
     <artifactId>freddy-cruder-spring-data-mongodb</artifactId>
-    <version>5.1.0</version>
+    <version>5.2.0</version>
 </dependency>
 ```
 
@@ -132,12 +132,12 @@ Add the module you need to your `pom.xml`. Each module transitively includes its
 <dependency>
     <groupId>com.peluware</groupId>
     <artifactId>freddy-cruder-bulk-import-excel</artifactId> <!-- or freddy-cruder-bulk-import-csv -->
-    <version>5.1.0</version>
+    <version>5.2.0</version>
 </dependency>
 <dependency>
     <groupId>com.peluware</groupId>
     <artifactId>freddy-cruder-spring-web-bulk-import</artifactId>
-    <version>5.1.0</version>
+    <version>5.2.0</version>
 </dependency>
 ```
 
@@ -151,12 +151,12 @@ dependency of `freddy-cruder-bulk-import-excel` — add it yourself to use `Stre
 <dependency>
     <groupId>com.peluware</groupId>
     <artifactId>freddy-cruder-export-excel</artifactId> <!-- or freddy-cruder-export-csv -->
-    <version>5.1.0</version>
+    <version>5.2.0</version>
 </dependency>
 <dependency>
     <groupId>com.peluware</groupId>
     <artifactId>freddy-cruder-spring-web-export</artifactId>
-    <version>5.1.0</version>
+    <version>5.2.0</version>
 </dependency>
 ```
 
@@ -169,7 +169,7 @@ dependency of `freddy-cruder-bulk-import-excel` — add it yourself to use `Stre
         <dependency>
             <groupId>com.peluware</groupId>
             <artifactId>freddy-cruder-bom</artifactId>
-            <version>5.1.0</version>
+            <version>5.2.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -260,9 +260,18 @@ protected void afterCreate(INPUT input, ENTITY created) {
 
 protected void afterUpdate(INPUT input, ENTITY updated) {
 }
+
+protected void completeOutputs(List<OUTPUT> outputs) {
+}
+
+protected int streamWindow() {
+    return 1;
+}
 ```
 
 `afterCreate`/`afterUpdate` run right after persistence, inside the same transaction, with the input DTO and the persisted entity (so its generated identifier is available). Use them to persist dependent entities that need the parent's identifier but have no direct relationship at the store level.
+
+`completeOutputs` receives every batch of outputs mapped by `mapOutput` before it is returned: the page, the list, each window of `stream`, and the single output of `find`, `create` and `update`. Override it to fill in, on each output, what one query can serve for the whole batch, such as a balance read from another table; the list cannot be modified, so outputs are completed in place. `streamWindow` sets how many entities `stream` reads before mapping and completing them as one batch; 1 by default, which maps and completes each entity as it is read. `OwnedEntityCrudProvider` and the projected JPA providers have the same two hooks.
 
 ### Read-only providers
 
@@ -338,7 +347,9 @@ create(input)
         internalCreate(entity)
         events.onAfterCreate(input, created)
         events.eachEntity(created)
-        return mapOutput(created)
+        output = mapOutput(created)
+        completeOutputs(List.of(output))
+        return output
      })
   └─ postProcess(CREATE)
 ```

@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
+import java.util.stream.Gatherers;
 import java.util.stream.Stream;
 
 /**
@@ -25,7 +26,7 @@ import java.util.stream.Stream;
  *
  * <ul>
  *   <li>Standardized CRUD operations defined by {@link CrudProvider}</li>
- *   <li>Entity/DTO mapping hooks via {@link #mapInput(INPUT, ENTITY, boolean)} and {@link #mapOutput(ENTITY)}</li>
+ *   <li>Entity/DTO mapping hooks via {@link #mapInput(INPUT, ENTITY, boolean)} and {@link #mapOutput(ENTITY)}, and batch completion of the outputs via {@link #completeOutputs(List)}</li>
  *   <li>Automatic invocation of CRUD lifecycle event callbacks via {@link EntityCrudEvents}</li>
  *   <li>Pre- and post-operation hooks for cross-cutting concerns</li>
  *   <li>Optional transaction wrapping through {@link #withTransaction(Supplier)}</li>
@@ -136,7 +137,9 @@ public abstract class EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> implements C
         page.getContent().forEach(events::eachEntity);
 
         postProcess(CrudOperation.PAGE);
-        return page.map(this::mapOutput);
+
+        var outputs = outputsOf(page.getContent());
+        return new Page<>(outputs, page.getPagination(), page.getSort(), page.getTotalElements());
     }
 
     /**
@@ -157,7 +160,7 @@ public abstract class EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> implements C
         content.forEach(events::eachEntity);
 
         postProcess(CrudOperation.LIST);
-        return content.stream().map(this::mapOutput).toList();
+        return outputsOf(content);
     }
 
     /**
@@ -169,6 +172,11 @@ public abstract class EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> implements C
      * stream is consumed. {@link #postProcess} runs when the returned stream is closed, not when
      * this method returns — close it before whatever transaction guards this call ends.
      * </p>
+     *
+     * <p>
+     * Entities are read {@link #streamWindow()} at a time: each window is read whole, then mapped
+     * and passed to {@link #completeOutputs(List)} as one batch.
+     * </p>
      */
     @Override
     public Stream<OUTPUT> stream(@Nullable String search, @Nullable String query, Sort sort) {
@@ -178,7 +186,8 @@ public abstract class EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> implements C
         return internalStream(normalized, query, sort)
             .onClose(() -> postProcess(CrudOperation.STREAM))
             .peek(events::eachEntity)
-            .map(this::mapOutput);
+            .gather(Gatherers.windowFixed(streamWindow()))
+            .flatMap(window -> outputsOf(window).stream());
     }
 
     /**
@@ -199,7 +208,7 @@ public abstract class EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> implements C
         events.eachEntity(entity);
 
         postProcess(CrudOperation.FIND);
-        return mapOutput(entity);
+        return outputOf(entity);
     }
 
     /**
@@ -256,7 +265,7 @@ public abstract class EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> implements C
      *   <li>Delegates persistence to {@link #internalCreate(ENTITY)}</li>
      *   <li>Runs the {@link #afterCreate(INPUT, ENTITY)} hook (dependent-entity persistence)</li>
      *   <li>Applies "after create" lifecycle events</li>
-     *   <li>Maps entity to output DTO</li>
+     *   <li>Maps entity to output DTO and completes it via {@link #completeOutputs(List)}</li>
      * </ol>
      */
     @Override
@@ -266,7 +275,7 @@ public abstract class EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> implements C
 
         var result = withTransaction(() -> {
             var created = writeCreate(input);
-            return mapOutput(created);
+            return outputOf(created);
         });
 
         postProcess(CrudOperation.CREATE);
@@ -323,7 +332,7 @@ public abstract class EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> implements C
      *   <li>Triggers lifecycle events</li>
      *   <li>Delegates to {@link #internalUpdate(ENTITY)}</li>
      *   <li>Runs the {@link #afterUpdate(INPUT, ENTITY)} hook (dependent-entity reconciliation)</li>
-     *   <li>Maps updated entity to output DTO</li>
+     *   <li>Maps updated entity to output DTO and completes it via {@link #completeOutputs(List)}</li>
      * </ol>
      */
     @Override
@@ -333,7 +342,7 @@ public abstract class EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> implements C
 
         var result = withTransaction(() -> {
             var updated = writeUpdate(id, input);
-            return mapOutput(updated);
+            return outputOf(updated);
         });
 
         postProcess(CrudOperation.UPDATE);
@@ -428,6 +437,43 @@ public abstract class EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> implements C
      * @return the mapped output DTO
      */
     protected abstract OUTPUT mapOutput(ENTITY entity);
+
+    /**
+     * Completes a batch of outputs already mapped by {@link #mapOutput(ENTITY)}, before they are
+     * returned. Every output passes through here — the page, the list, the single output of
+     * {@code find}, {@code create} and {@code update}, and each window of {@code stream}. Does nothing by default.
+     *
+     * <p>Override it to fill in, on each output, what one query can serve for the whole batch, such
+     * as a balance per row read from another table. The list cannot be modified: outputs are
+     * completed in place.</p>
+     *
+     * @param outputs the mapped outputs, in the order they were read
+     */
+    protected void completeOutputs(List<OUTPUT> outputs) {
+    }
+
+    /**
+     * How many entities {@link #stream} reads before mapping them and passing them, as one batch,
+     * to {@link #completeOutputs(List)}. Every entity of a window is read before any of them is
+     * mapped.
+     *
+     * @return the window size, positive; 1 by default, which maps and completes each entity as it is read
+     */
+    protected int streamWindow() {
+        return 1;
+    }
+
+    private List<OUTPUT> outputsOf(List<ENTITY> entities) {
+        var outputs = entities.stream().map(this::mapOutput).toList();
+        completeOutputs(outputs);
+        return outputs;
+    }
+
+    private OUTPUT outputOf(ENTITY entity) {
+        var output = mapOutput(entity);
+        completeOutputs(List.of(output));
+        return output;
+    }
 
 // ------------------------------------------------------------
 // ABSTRACT PERSISTENCE CONTRACTS

@@ -6,6 +6,31 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ---
 
+## [5.2.0] — 2026-12-03
+
+Suma un gancho que completa por lotes las salidas de todos los providers, y permite que `stream`
+lea por ventanas. Nada cambia para quien ya los usa.
+
+### Añadido
+
+#### `freddy-cruder-core`
+
+- `EntityCrudProvider.completeOutputs(List)` — completa las salidas que mapeó `mapOutput` antes de
+  devolverlas, el lote entero de una vez: la página, la lista, cada ventana de `stream` y la única
+  salida de `find`, `create` y `update`. Cada salida se completa en su sitio, y la lista no
+  se puede modificar. Por defecto no hace nada.
+  `OwnedEntityCrudProvider` recibe `completeOutputs(OWNER_ID, List)`. Todos los providers construidos
+  sobre ellos (JPA, MongoDB, en memoria, Spring Data) lo heredan.
+- `EntityCrudProvider.streamWindow()` — cuántas entidades lee `stream` antes de mapearlas y pasarlas
+  a `completeOutputs`. 1 por defecto, que mapea y completa cada entidad según se lee, como antes.
+  Igual en `OwnedEntityCrudProvider`.
+
+#### `freddy-cruder-jpa`
+
+- `completeOutputs` y `streamWindow()` en `JpaProjectedCrudProvider` y
+  `JpaOwnedProjectedCrudProvider`, con el mismo contrato. `create` y `update` pasan por
+  `completeOutputs` porque arman su respuesta con `find`.
+
 ## [5.1.0] — 2026-12-01
 
 Suma la mitad que escribe de `create`/`update` a todos los providers, y los ajustes de bloqueo,

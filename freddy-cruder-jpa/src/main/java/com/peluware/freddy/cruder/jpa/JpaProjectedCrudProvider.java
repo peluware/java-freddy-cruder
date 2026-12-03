@@ -34,12 +34,14 @@ import org.jspecify.annotations.Nullable;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.stream.Gatherers;
 import java.util.stream.Stream;
 
 /**
- * A {@link CrudProvider} that reads through a two-stage pipeline — {@code page}/{@code find}/
- * {@code list} select {@code PROJECTION} through {@link #selection()}, then {@link #mapOutput(Object)}
- * turns each row into {@code OUTPUT} — while {@code count}/{@code exists} operate on the entity
+ * A {@link CrudProvider} that reads through a three-stage pipeline — {@code page}/{@code find}/
+ * {@code list}/{@code stream} select {@code PROJECTION} through {@link #selection()},
+ * {@link #mapOutput(Object)} turns each row into {@code OUTPUT}, and {@link #completeOutputs(List)}
+ * completes the outputs as a batch — while {@code count}/{@code exists} operate on the entity
  * source directly, and writes ({@code create}/{@code update}/{@code delete}) operate on the real,
  * managed {@code ENTITY}, since the projection is only ever cheaper for reads.
  *
@@ -189,8 +191,7 @@ public abstract class JpaProjectedCrudProvider<ENTITY, ID, PROJECTION, INPUT, OU
                 getQueryHints()
             )
         );
-        var mapped = content.stream().map(this::mapOutput).toList();
-        return Page.deferred(mapped, pagination, sort, () -> count(search, query));
+        return Page.deferred(outputsOf(content), pagination, sort, () -> count(search, query));
     }
 
     @Override
@@ -210,7 +211,7 @@ public abstract class JpaProjectedCrudProvider<ENTITY, ID, PROJECTION, INPUT, OU
                 getQueryHints()
             )
         );
-        return content.stream().map(this::mapOutput).toList();
+        return outputsOf(content);
     }
 
     /**
@@ -218,19 +219,24 @@ public abstract class JpaProjectedCrudProvider<ENTITY, ID, PROJECTION, INPUT, OU
      * ({@link jakarta.persistence.TypedQuery#getResultStream()}) — same selection, filter and
      * grouping as {@link #list}, just not collected; nothing is loaded until the returned stream
      * is consumed.
+     *
+     * <p>Rows are read {@link #streamWindow()} at a time: each window is read whole, then mapped
+     * and passed to {@link #completeOutputs(List)} as one batch.</p>
      */
     @Override
     public Stream<OUTPUT> stream(@Nullable String search, @Nullable String query, Sort sort) {
         return JpaTransactionRunners.installed().runStream(entityManager, () -> JpaQueryExecutor.exec(
-            entityManager,
-            JpaCriteria.of(projectionClass),
-            JpaSource.root(entityClass),
-            selection(),
-            filtered(searchPredicate(search, query)),
-            groupBy(),
-            JpaOrder.by(sort),
-            new JpaResultHints<>(JpaResult.stream(), getQueryHints())
-        )).map(this::mapOutput);
+                entityManager,
+                JpaCriteria.of(projectionClass),
+                JpaSource.root(entityClass),
+                selection(),
+                filtered(searchPredicate(search, query)),
+                groupBy(),
+                JpaOrder.by(sort),
+                new JpaResultHints<>(JpaResult.stream(), getQueryHints())
+            ))
+            .gather(Gatherers.windowFixed(streamWindow()))
+            .flatMap(window -> outputsOf(window).stream());
     }
 
     @Override
@@ -249,7 +255,9 @@ public abstract class JpaProjectedCrudProvider<ENTITY, ID, PROJECTION, INPUT, OU
                 getQueryHints()
             )
         );
-        return mapOutput(projection);
+        var output = mapOutput(projection);
+        completeOutputs(List.of(output));
+        return output;
     }
 
     @Override
@@ -417,6 +425,37 @@ public abstract class JpaProjectedCrudProvider<ENTITY, ID, PROJECTION, INPUT, OU
      * @return the mapped output
      */
     protected abstract OUTPUT mapOutput(PROJECTION projection);
+
+    /**
+     * Completes a batch of outputs already mapped by {@link #mapOutput(Object)}, before they are
+     * returned. Every read passes through here — the page, the list, the single output of
+     * {@code find} and each window of {@code stream} — and so do {@code create} and
+     * {@code update}, which build their response through {@code find}. Does nothing by default.
+     *
+     * <p>Override it to fill in, on each output, what one query can serve for the whole batch, such
+     * as a balance per row read from another table. The list cannot be modified: outputs are
+     * completed in place.</p>
+     *
+     * @param outputs the mapped outputs, in the order they were read
+     */
+    protected void completeOutputs(List<OUTPUT> outputs) {
+    }
+
+    /**
+     * How many rows {@link #stream} reads before mapping them and passing them, as one batch, to
+     * {@link #completeOutputs(List)}. Every row of a window is read before any of them is mapped.
+     *
+     * @return the window size, positive; 1 by default, which maps and completes each row as it is read
+     */
+    protected int streamWindow() {
+        return 1;
+    }
+
+    private List<OUTPUT> outputsOf(List<PROJECTION> rows) {
+        var outputs = rows.stream().map(this::mapOutput).toList();
+        completeOutputs(outputs);
+        return outputs;
+    }
 
     /**
      * Maps the contents of the input DTO into the given entity instance.

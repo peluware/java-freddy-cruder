@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [5.2.0] — 2026-12-03
+
+Adds a hook that completes the outputs of every provider as a batch, and lets `stream` read in
+windows. Nothing changes for existing callers.
+
+### Added
+
+#### `freddy-cruder-core`
+
+- `EntityCrudProvider.completeOutputs(List)` — completes the outputs mapped by `mapOutput` before
+  they are returned, the whole batch at once: the page, the list, each window of `stream`, and the
+  single output of `find`, `create` and `update`. Each output is completed in place, and the
+  list cannot be modified. Does nothing by default.
+  `OwnedEntityCrudProvider` gets `completeOutputs(OWNER_ID, List)`. Every provider built on them
+  (JPA, MongoDB, in-memory, Spring Data) inherits it.
+- `EntityCrudProvider.streamWindow()` — how many entities `stream` reads before mapping them and
+  passing them to `completeOutputs`. 1 by default, which maps and completes each entity as it is
+  read, as before. Same in `OwnedEntityCrudProvider`.
+
+#### `freddy-cruder-jpa`
+
+- `completeOutputs` and `streamWindow()` in `JpaProjectedCrudProvider` and
+  `JpaOwnedProjectedCrudProvider`, with the same contract. `create` and `update` go through
+  `completeOutputs` because they build their response with `find`.
+
 ## [5.1.0] — 2026-12-01
 
 Adds the write half of `create`/`update` to every provider, and lock, flush and hint settings on
