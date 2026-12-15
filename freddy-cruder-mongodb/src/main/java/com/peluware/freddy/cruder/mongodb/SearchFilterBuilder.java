@@ -1,15 +1,14 @@
 package com.peluware.freddy.cruder.mongodb;
 
 import org.bson.conversions.Bson;
-import org.jspecify.annotations.Nullable;
 
 /**
- * Strategy interface for building a MongoDB {@link Bson} filter from a search string
- * and an RSQL query expression, independently of any specific search library.
+ * Builds the MongoDB {@link Bson} filter of a free-text search: the documents that match the text.
  *
- * <p>The built-in default delegates to {@code omni-search-mongodb} via
- * {@link OmniSearchFilterAdapter}. Custom implementations can replace it
- * with any filter-building strategy without a dependency on {@code omni-search}.</p>
+ * <p>
+ * Its counterpart for RSQL filters is {@link QueryFilterBuilder}; {@link DefaultSearchQueryFilterBuilder}
+ * joins both with an {@code AND}.
+ * </p>
  *
  * @see OmniSearchFilterAdapter
  */
@@ -17,15 +16,12 @@ import org.jspecify.annotations.Nullable;
 public interface SearchFilterBuilder {
 
     /**
-     * Builds a {@link Bson} filter for the given document class based on the
-     * provided search string and RSQL query expression.
+     * Builds the filter that matches the documents containing {@code search}.
      *
      * @param documentClass the document class being queried
-     * @param search        normalized full-text search string, or {@code null}
-     * @param query         RSQL filter expression, or {@code null}
+     * @param search        normalized full-text search string, not blank
      * @param <E>           the document type
      * @return a filter to apply to the collection query; must not be {@code null}
      */
-    <E> Bson build(Class<E> documentClass, @Nullable String search, @Nullable String query);
-
+    <E> Bson build(Class<E> documentClass, String search);
 }

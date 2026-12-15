@@ -1,47 +1,62 @@
 package com.peluware.freddy.cruder.mongodb;
 
-import com.peluware.omnisearch.OmniSearchBaseOptions;
-import com.peluware.omnisearch.mongodb.MongoOmniSearchFilterBuilder;
+import com.peluware.omnisearch.mongodb.DefaultMongoSearchFilterBuilder;
+import com.peluware.omnisearch.mongodb.MongoSearchFilterBuilder;
 import org.bson.conversions.Bson;
-import org.jspecify.annotations.Nullable;
 
 import java.util.Set;
 
 /**
- * Adapter that bridges {@link MongoOmniSearchFilterBuilder} (from {@code omni-search-mongodb})
+ * Adapter that bridges {@link MongoSearchFilterBuilder} (from {@code omni-search-mongodb})
  * to the {@link SearchFilterBuilder} interface defined in {@code freddy-cruder-mongodb}.
  *
- * <p>To include join propagations in every query, pass them at construction time:</p>
+ * <p>To include join propagations in every search, pass them at construction time:</p>
  *
  * <pre>{@code
- * SearchFilterBuilder builder = new OmniSearchFilterAdapter(myBuilder, Set.of("tags"));
+ * SearchFilterBuilder builder = OmniSearchFilterAdapter.ofDefault(Set.of("tags"));
  * }</pre>
  *
  * @see SearchFilterBuilder
- * @see MongoOmniSearchFilterBuilder
+ * @see MongoSearchFilterBuilder
  */
-public class OmniSearchFilterAdapter implements SearchFilterBuilder {
+public final class OmniSearchFilterAdapter implements SearchFilterBuilder {
 
-    private final MongoOmniSearchFilterBuilder delegate;
+    private final MongoSearchFilterBuilder delegate;
     private final Set<String> propagations;
 
-    public OmniSearchFilterAdapter(MongoOmniSearchFilterBuilder delegate, Set<String> propagations) {
+    /**
+     * @param delegate     the filter builder to delegate to
+     * @param propagations nested properties to include in every search
+     */
+    public OmniSearchFilterAdapter(MongoSearchFilterBuilder delegate, Set<String> propagations) {
         this.delegate = delegate;
         this.propagations = propagations;
     }
 
-    public OmniSearchFilterAdapter(MongoOmniSearchFilterBuilder delegate) {
+    /**
+     * @param delegate the filter builder to delegate to
+     */
+    public OmniSearchFilterAdapter(MongoSearchFilterBuilder delegate) {
         this(delegate, Set.of());
     }
 
+    /**
+     * @param propagations nested properties to include in every search
+     * @return a {@link SearchFilterBuilder} backed by {@code omni-search-mongodb}
+     */
+    public static OmniSearchFilterAdapter ofDefault(Set<String> propagations) {
+        return new OmniSearchFilterAdapter(new DefaultMongoSearchFilterBuilder(), propagations);
+    }
+
+    /**
+     * @return a {@link SearchFilterBuilder} backed by {@code omni-search-mongodb}, with no propagations
+     */
+    public static OmniSearchFilterAdapter ofDefault() {
+        return new OmniSearchFilterAdapter(new DefaultMongoSearchFilterBuilder());
+    }
+
     @Override
-    public <E> Bson build(Class<E> documentClass, @Nullable String search, @Nullable String query) {
-        return delegate.buildFilter(
-            documentClass,
-            new OmniSearchBaseOptions()
-                .search(search)
-                .query(query)
-                .propagations(propagations)
-        );
+    public <E> Bson build(Class<E> documentClass, String search) {
+        return delegate.buildSearchFilter(documentClass, search, propagations);
     }
 }

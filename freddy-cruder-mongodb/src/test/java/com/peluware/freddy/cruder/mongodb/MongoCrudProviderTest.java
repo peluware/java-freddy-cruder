@@ -57,7 +57,7 @@ class MongoCrudProviderTest {
     }
 
     /** Un buscador que reconoce solo {@code search} como prefijo del nombre; el resto no filtra. */
-    static final SearchFilterBuilder NAME_PREFIX = new SearchFilterBuilder() {
+    static final SearchQueryFilterBuilder NAME_PREFIX = new SearchQueryFilterBuilder() {
         @Override
         public <E> Bson build(Class<E> documentClass, @Nullable String search, @Nullable String query) {
             return search == null ? new org.bson.Document() : Filters.regex("name", "^" + search);

@@ -1,6 +1,6 @@
 package com.peluware.freddy.cruder.springframework.jpa;
 
-import com.peluware.freddy.cruder.jpa.SearchPredicateBuilder;
+import com.peluware.freddy.cruder.jpa.SearchQueryPredicateBuilder;
 import com.peluware.freddy.cruder.jpa.query.EntityCountQuery;
 import com.peluware.freddy.cruder.jpa.query.JpaPredicate;
 import com.peluware.freddy.cruder.jpa.query.JpaQueryExecutor;
@@ -21,18 +21,18 @@ import java.util.List;
 /**
  * {@link SearchEngine} backed by JPA Criteria API.
  *
- * <p>Delegates predicate construction to {@link SearchPredicateBuilder} and applies
+ * <p>Delegates predicate construction to {@link SearchQueryPredicateBuilder} and applies
  * pagination and sorting via {@link org.springframework.data.support.PageableExecutionUtils}
  * to avoid unnecessary count queries on the last page.</p>
  */
 public class JpaSearchEngine implements SearchEngine {
 
     private final EntityManager entityManager;
-    private final SearchPredicateBuilder searchPredicateBuilder;
+    private final SearchQueryPredicateBuilder searchQueryPredicateBuilder;
 
-    public JpaSearchEngine(EntityManager entityManager, SearchPredicateBuilder searchPredicateBuilder) {
+    public JpaSearchEngine(EntityManager entityManager, SearchQueryPredicateBuilder searchQueryPredicateBuilder) {
         this.entityManager = entityManager;
-        this.searchPredicateBuilder = searchPredicateBuilder;
+        this.searchQueryPredicateBuilder = searchQueryPredicateBuilder;
     }
 
     @Override
@@ -208,7 +208,7 @@ public class JpaSearchEngine implements SearchEngine {
         @Nullable String search,
         @Nullable String query
     ) {
-        return searchPredicateBuilder.bind(entityManager.getMetamodel(), search, query);
+        return searchQueryPredicateBuilder.bind(entityManager.getMetamodel(), search, query);
     }
 
     protected <T> long count(Class<T> entityType, JpaPredicate<T> predicate) {

@@ -1,11 +1,17 @@
 package com.peluware.freddy.cruder.springframework.jpa.autoconfigure;
 
+import com.peluware.freddy.cruder.jpa.DefaultSearchQueryPredicateBuilder;
+import com.peluware.freddy.cruder.jpa.OmniQueryPredicateAdapter;
 import com.peluware.freddy.cruder.jpa.OmniSearchPredicateAdapter;
+import com.peluware.freddy.cruder.jpa.QueryPredicateBuilder;
 import com.peluware.freddy.cruder.jpa.SearchPredicateBuilder;
+import com.peluware.freddy.cruder.jpa.SearchQueryPredicateBuilder;
 import com.peluware.freddy.cruder.springframework.jpa.JpaSearchEngine;
-import com.peluware.omnisearch.jpa.DefaultJpaOmniSearchPredicateBuilder;
+import com.peluware.omnisearch.jpa.DefaultJpaQueryPredicateBuilder;
+import com.peluware.omnisearch.jpa.DefaultJpaSearchPredicateBuilder;
 import com.peluware.omnisearch.jpa.JpaOmniSearch;
-import com.peluware.omnisearch.jpa.JpaOmniSearchPredicateBuilder;
+import com.peluware.omnisearch.jpa.JpaQueryPredicateBuilder;
+import com.peluware.omnisearch.jpa.JpaSearchPredicateBuilder;
 import jakarta.persistence.EntityManager;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -23,27 +29,45 @@ public class FreddyCruderJpaSearchAutoConfiguration {
 
         @Bean
         @ConditionalOnMissingBean
-        public JpaOmniSearchPredicateBuilder jpaOmniSearchPredicateBuilder() {
-            return new DefaultJpaOmniSearchPredicateBuilder();
+        public JpaSearchPredicateBuilder jpaSearchPredicateBuilder() {
+            return new DefaultJpaSearchPredicateBuilder();
         }
 
         @Bean
         @ConditionalOnMissingBean
-        public JpaOmniSearch jpaOmniSearch(EntityManager entityManager, JpaOmniSearchPredicateBuilder jpaOmniSearchPredicateBuilder) {
-            return new JpaOmniSearch(entityManager, jpaOmniSearchPredicateBuilder);
+        public JpaQueryPredicateBuilder jpaQueryPredicateBuilder() {
+            return new DefaultJpaQueryPredicateBuilder();
         }
 
         @Bean
         @ConditionalOnMissingBean
-        public SearchPredicateBuilder searchPredicateBuilder(JpaOmniSearchPredicateBuilder jpaOmniSearchPredicateBuilder) {
-            return new OmniSearchPredicateAdapter(jpaOmniSearchPredicateBuilder);
+        public JpaOmniSearch jpaOmniSearch(EntityManager entityManager, JpaSearchPredicateBuilder jpaSearchPredicateBuilder, JpaQueryPredicateBuilder jpaQueryPredicateBuilder) {
+            return new JpaOmniSearch(entityManager, jpaSearchPredicateBuilder, jpaQueryPredicateBuilder);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public SearchPredicateBuilder searchPredicateBuilder(JpaSearchPredicateBuilder jpaSearchPredicateBuilder) {
+            return new OmniSearchPredicateAdapter(jpaSearchPredicateBuilder);
+        }
+
+        @Bean
+        @ConditionalOnMissingBean
+        public QueryPredicateBuilder queryPredicateBuilder(JpaQueryPredicateBuilder jpaQueryPredicateBuilder) {
+            return new OmniQueryPredicateAdapter(jpaQueryPredicateBuilder);
         }
 
     }
 
     @Bean
+    @ConditionalOnMissingBean
+    public SearchQueryPredicateBuilder searchQueryPredicateBuilder(SearchPredicateBuilder searchPredicateBuilder, QueryPredicateBuilder queryPredicateBuilder) {
+        return new DefaultSearchQueryPredicateBuilder(searchPredicateBuilder, queryPredicateBuilder);
+    }
+
+    @Bean
     @ConditionalOnMissingBean(JpaSearchEngine.class)
-    JpaSearchEngine jpaSearchRepositoryEngine(EntityManager entityManager, SearchPredicateBuilder searchPredicateBuilder) {
-        return new JpaSearchEngine(entityManager, searchPredicateBuilder);
+    JpaSearchEngine jpaSearchRepositoryEngine(EntityManager entityManager, SearchQueryPredicateBuilder searchQueryPredicateBuilder) {
+        return new JpaSearchEngine(entityManager, searchQueryPredicateBuilder);
     }
 }

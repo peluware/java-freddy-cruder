@@ -1,6 +1,6 @@
 package com.peluware.freddy.cruder.jpa;
 
-import com.peluware.freddy.cruder.jpa.query.JpaPredicate;
+import com.peluware.freddy.cruder.jpa.query.JpaOrder;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.From;
 import jakarta.persistence.criteria.Predicate;
@@ -8,57 +8,43 @@ import jakarta.persistence.metamodel.Metamodel;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Strategy interface for building a JPA {@link Predicate} from a search string
- * and an RSQL query expression, independently of any specific search library.
+ * Builds the JPA {@link Predicate} of a free-text search: the rows that match the text, and the order
+ * that puts the best matches first.
  *
  * <p>
- * Implementations receive the query root, the criteria builder, the JPA metamodel,
- * and the raw search/query strings, and are responsible for returning a predicate
- * that can be applied directly to a {@link jakarta.persistence.criteria.CriteriaQuery}.
- * </p>
- *
- * <p>
- * The built-in default delegates to {@code omni-search-jpa} via
- * {@link OmniSearchPredicateAdapter}. Custom implementations can replace it
- * with any predicate-building strategy without a dependency on {@code omni-search}.
+ * Its counterpart for RSQL filters is {@link QueryPredicateBuilder}; {@link DefaultSearchQueryPredicateBuilder}
+ * joins both with an {@code AND}.
  * </p>
  *
  * @see OmniSearchPredicateAdapter
+ * @see ExtensibleSearchPredicateBuilder
  */
 @FunctionalInterface
 public interface SearchPredicateBuilder {
 
     /**
-     * Builds a {@link Predicate} for the given query from based on the provided
-     * search string and RSQL query expression.
+     * Builds the predicate that matches the rows containing {@code search}.
      *
-     * @param from     the query from of the entity being queried
-     * @param cb       the criteria builder
+     * @param from      the query from of the entity being queried
+     * @param cb        the criteria builder
      * @param metamodel the JPA metamodel, used to resolve entity attributes
-     * @param search   normalized full-text search string, or {@code null}
-     * @param query    RSQL filter expression, or {@code null}
-     * @param <E>      the entity type of the query from
+     * @param search    normalized full-text search string, not blank
+     * @param <E>       the entity type of the query from
      * @return a predicate to apply to the query, or {@code null} to leave it unrestricted
      */
-    <E> @Nullable Predicate build(From<?, E> from, CriteriaBuilder cb, Metamodel metamodel, @Nullable String search, @Nullable String query);
+    <E> @Nullable Predicate build(From<?, E> from, CriteriaBuilder cb, Metamodel metamodel, String search);
 
     /**
-     * Binds the metamodel and the search/query strings into a {@link JpaPredicate}, ready to use
-     * as the {@code WHERE} of a query.
+     * The order that puts the best matches of {@code search} first. Providers apply it only when the
+     * caller asked for no sort of its own.
      *
-     * <pre>{@code
-     * JpaQueryExecutor.exec(em, Product.class,
-     *     searchPredicateBuilder.bind(em.getMetamodel(), search, query),
-     *     JpaResult.list(pagination));
-     * }</pre>
+     * <p>The default has no opinion, leaving results in store order.</p>
      *
-     * @param metamodel the JPA metamodel, used to resolve entity attributes
-     * @param search    normalized full-text search string, or {@code null}
-     * @param query     RSQL filter expression, or {@code null}
-     * @param <E>       the entity type of the query root
-     * @return a predicate bound to the given search parameters
+     * @param search normalized full-text search string
+     * @param <E>    the entity type of the query root
+     * @return the relevance order, unsorted when there is none
      */
-    default <E> JpaPredicate<E> bind(Metamodel metamodel, @Nullable String search, @Nullable String query) {
-        return (root, cb) -> build(root, cb, metamodel, search, query);
+    default <E> JpaOrder<E> relevance(String search) {
+        return JpaOrder.unsorted();
     }
 }

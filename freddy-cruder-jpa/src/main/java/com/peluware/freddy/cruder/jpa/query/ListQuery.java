@@ -39,7 +39,7 @@ public class ListQuery<T, R> implements JpaQuery<T, R, List<R>> {
     final JpaSelection<T, R> selection;
     final JpaPredicate<T> filter;
     final JpaGroupBy<T> groupBy;
-    final Sort sort;
+    final JpaOrder<T> order;
     final Pagination pagination;
     final boolean distinct;
 
@@ -60,14 +60,49 @@ public class ListQuery<T, R> implements JpaQuery<T, R, List<R>> {
         Pagination pagination,
         boolean distinct
     ) {
+        this(resultClass, source, selection, filter, groupBy, JpaOrder.by(sort), pagination, distinct);
+    }
+
+    /**
+     * Selects {@code selection} from {@code source}, filtered, grouped, ordered by {@code order} and
+     * paginated — for orders a {@link Sort} cannot express, such as one over a computed expression.
+     *
+     * @param distinct whether to deduplicate rows ({@code SELECT DISTINCT})
+     */
+    public ListQuery(
+        Class<R> resultClass,
+        JpaSource<T, R> source,
+        JpaSelection<T, R> selection,
+        JpaPredicate<T> filter,
+        JpaGroupBy<T> groupBy,
+        JpaOrder<T> order,
+        Pagination pagination,
+        boolean distinct
+    ) {
         this.resultClass = resultClass;
         this.source = source;
         this.selection = selection;
         this.filter = filter;
         this.groupBy = groupBy;
-        this.sort = sort;
+        this.order = order;
         this.pagination = pagination;
         this.distinct = distinct;
+    }
+
+    /**
+     * Selects {@code selection} from {@code source}, filtered, grouped, ordered by {@code order} and
+     * paginated — no row deduplication.
+     */
+    public ListQuery(
+        Class<R> resultClass,
+        JpaSource<T, R> source,
+        JpaSelection<T, R> selection,
+        JpaPredicate<T> filter,
+        JpaGroupBy<T> groupBy,
+        JpaOrder<T> order,
+        Pagination pagination
+    ) {
+        this(resultClass, source, selection, filter, groupBy, order, pagination, false);
     }
 
     /**
@@ -170,7 +205,7 @@ public class ListQuery<T, R> implements JpaQuery<T, R, List<R>> {
      * A copy of this query with row deduplication ({@code SELECT DISTINCT}) set to {@code distinct}.
      */
     public ListQuery<T, R> distinct(boolean distinct) {
-        return new ListQuery<>(resultClass, source, selection, filter, groupBy, sort, pagination, distinct);
+        return new ListQuery<>(resultClass, source, selection, filter, groupBy, order, pagination, distinct);
     }
 
     @Override
@@ -202,7 +237,7 @@ public class ListQuery<T, R> implements JpaQuery<T, R, List<R>> {
 
     @Override
     public final List<Order> orders(From<?, T> from, CriteriaBuilder cb, Metamodel metamodel) {
-        return JpaOrder.<T>by(sort).orders(from, cb, metamodel);
+        return order.orders(from, cb, metamodel);
     }
 
     @Override

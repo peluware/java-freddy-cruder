@@ -1,6 +1,6 @@
 package com.peluware.freddy.cruder.springframework.mongodb;
 
-import com.peluware.freddy.cruder.mongodb.SearchFilterBuilder;
+import com.peluware.freddy.cruder.mongodb.SearchQueryFilterBuilder;
 import com.peluware.freddy.cruder.springframework.SearchEngine;
 import org.bson.BsonDocument;
 import org.bson.Document;
@@ -19,18 +19,18 @@ import java.util.List;
 /**
  * {@link SearchEngine} backed by Spring Data MongoDB's {@link MongoOperations}.
  *
- * <p>Converts the {@link Bson} filter produced by {@link SearchFilterBuilder} to a Spring
+ * <p>Converts the {@link Bson} filter produced by {@link SearchQueryFilterBuilder} to a Spring
  * Data {@link Query} via relaxed extended JSON serialization, then delegates pagination and
  * count to {@link PageableExecutionUtils} to avoid unnecessary count queries on the last page.</p>
  */
 public class MongoSearchEngine implements SearchEngine {
 
     private final MongoOperations mongoOperations;
-    private final SearchFilterBuilder searchFilterBuilder;
+    private final SearchQueryFilterBuilder searchQueryFilterBuilder;
 
-    public MongoSearchEngine(MongoOperations mongoOperations, SearchFilterBuilder searchFilterBuilder) {
+    public MongoSearchEngine(MongoOperations mongoOperations, SearchQueryFilterBuilder searchQueryFilterBuilder) {
         this.mongoOperations = mongoOperations;
-        this.searchFilterBuilder = searchFilterBuilder;
+        this.searchQueryFilterBuilder = searchQueryFilterBuilder;
     }
 
     @Override
@@ -71,7 +71,7 @@ public class MongoSearchEngine implements SearchEngine {
 
 
     private <T> Query getFilterQuery(Class<T> entityType, @Nullable String search, @Nullable String query) {
-        var filter = searchFilterBuilder.build(entityType, search, query);
+        var filter = searchQueryFilterBuilder.build(entityType, search, query);
         var bsonDoc = filter.toBsonDocument(BsonDocument.class, mongoOperations.getConverter().getCodecRegistry());
         return new BasicQuery(Document.parse(bsonDoc.toJson()));
     }

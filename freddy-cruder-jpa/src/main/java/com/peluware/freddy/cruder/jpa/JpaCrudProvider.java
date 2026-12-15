@@ -12,7 +12,6 @@ import com.peluware.freddy.cruder.jpa.query.EntityCountQuery;
 import com.peluware.freddy.cruder.jpa.query.EntityExistsQuery;
 import com.peluware.freddy.cruder.jpa.query.JpaPredicate;
 import com.peluware.freddy.cruder.jpa.query.EntityListQuery;
-import com.peluware.freddy.cruder.jpa.query.JpaOrder;
 import com.peluware.freddy.cruder.jpa.query.JpaQueryExecutor;
 import com.peluware.freddy.cruder.jpa.query.JpaQueryHints;
 import com.peluware.freddy.cruder.jpa.query.JpaResult;
@@ -30,10 +29,10 @@ import java.util.stream.Stream;
  * standard CRUD operations for JPA entities using an {@link EntityManager}.
  *
  * <p>
- * This class delegates search and pagination to a {@link SearchPredicateBuilder},
+ * This class delegates search and pagination to a {@link SearchQueryPredicateBuilder},
  * building all read queries through the JPA Criteria API. The default predicate
- * builder wraps {@code omni-search-jpa} via {@link OmniSearchPredicateAdapter};
- * provide a custom {@link SearchPredicateBuilder} to use a different strategy.
+ * builder wraps {@code omni-search-jpa} via {@link DefaultSearchQueryPredicateBuilder};
+ * provide a custom {@link SearchQueryPredicateBuilder} to use a different strategy.
  * </p>
  *
  * <p>
@@ -50,7 +49,7 @@ import java.util.stream.Stream;
 public abstract class JpaCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> {
 
     protected final EntityManager entityManager;
-    protected final SearchPredicateBuilder searchPredicateBuilder;
+    protected final SearchQueryPredicateBuilder searchQueryPredicateBuilder;
 
     // ------------------------------------------------------------
     // CONSTRUCTORS — explicit entityClass
@@ -60,14 +59,14 @@ public abstract class JpaCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends EntityC
      * Creates a JPA CRUD provider with explicit entity class, custom search predicate builder and lifecycle events.
      *
      * @param entityManager          the JPA entity manager
-     * @param searchPredicateBuilder the predicate builder used for search and RSQL filtering
+     * @param searchQueryPredicateBuilder the predicate builder used for search and RSQL filtering
      * @param entityClass            the entity class managed by this provider
      * @param events                 the CRUD lifecycle events handler
      */
-    public JpaCrudProvider(EntityManager entityManager, SearchPredicateBuilder searchPredicateBuilder, Class<ENTITY> entityClass, EntityCrudEvents<ENTITY, ID, INPUT> events) {
+    public JpaCrudProvider(EntityManager entityManager, SearchQueryPredicateBuilder searchQueryPredicateBuilder, Class<ENTITY> entityClass, EntityCrudEvents<ENTITY, ID, INPUT> events) {
         super(entityClass, events);
         this.entityManager = entityManager;
-        this.searchPredicateBuilder = searchPredicateBuilder;
+        this.searchQueryPredicateBuilder = searchQueryPredicateBuilder;
     }
 
     /**
@@ -75,22 +74,22 @@ public abstract class JpaCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends EntityC
      * using default lifecycle events (no-op).
      *
      * @param entityManager          the JPA entity manager
-     * @param searchPredicateBuilder the predicate builder used for search and RSQL filtering
+     * @param searchQueryPredicateBuilder the predicate builder used for search and RSQL filtering
      * @param entityClass            the entity class managed by this provider
      */
-    public JpaCrudProvider(EntityManager entityManager, SearchPredicateBuilder searchPredicateBuilder, Class<ENTITY> entityClass) {
-        this(entityManager, searchPredicateBuilder, entityClass, EntityCrudEvents.getDefault());
+    public JpaCrudProvider(EntityManager entityManager, SearchQueryPredicateBuilder searchQueryPredicateBuilder, Class<ENTITY> entityClass) {
+        this(entityManager, searchQueryPredicateBuilder, entityClass, EntityCrudEvents.getDefault());
     }
 
     /**
      * Creates a JPA CRUD provider with explicit entity class, using the default
-     * {@link OmniSearchPredicateAdapter} and default lifecycle events (no-op).
+     * {@link DefaultSearchQueryPredicateBuilder} and default lifecycle events (no-op).
      *
      * @param entityManager the JPA entity manager
      * @param entityClass   the entity class managed by this provider
      */
     public JpaCrudProvider(EntityManager entityManager, Class<ENTITY> entityClass) {
-        this(entityManager, OmniSearchPredicateAdapter.ofDefault(), entityClass);
+        this(entityManager, DefaultSearchQueryPredicateBuilder.omni(), entityClass);
     }
 
     // ------------------------------------------------------------
@@ -102,13 +101,13 @@ public abstract class JpaCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends EntityC
      * generic type hierarchy via reflection, using a custom search predicate builder and lifecycle events.
      *
      * @param entityManager          the JPA entity manager
-     * @param searchPredicateBuilder the predicate builder used for search and RSQL filtering
+     * @param searchQueryPredicateBuilder the predicate builder used for search and RSQL filtering
      * @param events                 the CRUD lifecycle events handler
      */
-    public JpaCrudProvider(EntityManager entityManager, SearchPredicateBuilder searchPredicateBuilder, EntityCrudEvents<ENTITY, ID, INPUT> events) {
+    public JpaCrudProvider(EntityManager entityManager, SearchQueryPredicateBuilder searchQueryPredicateBuilder, EntityCrudEvents<ENTITY, ID, INPUT> events) {
         super(events);
         this.entityManager = entityManager;
-        this.searchPredicateBuilder = searchPredicateBuilder;
+        this.searchQueryPredicateBuilder = searchQueryPredicateBuilder;
     }
 
     /**
@@ -117,21 +116,21 @@ public abstract class JpaCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends EntityC
      * and default lifecycle events (no-op).
      *
      * @param entityManager          the JPA entity manager
-     * @param searchPredicateBuilder the predicate builder used for search and RSQL filtering
+     * @param searchQueryPredicateBuilder the predicate builder used for search and RSQL filtering
      */
-    public JpaCrudProvider(EntityManager entityManager, SearchPredicateBuilder searchPredicateBuilder) {
-        this(entityManager, searchPredicateBuilder, EntityCrudEvents.getDefault());
+    public JpaCrudProvider(EntityManager entityManager, SearchQueryPredicateBuilder searchQueryPredicateBuilder) {
+        this(entityManager, searchQueryPredicateBuilder, EntityCrudEvents.getDefault());
     }
 
     /**
      * Creates a JPA CRUD provider by resolving the entity class automatically from the
-     * generic type hierarchy via reflection, using the default {@link OmniSearchPredicateAdapter}
+     * generic type hierarchy via reflection, using the default {@link DefaultSearchQueryPredicateBuilder}
      * and default lifecycle events (no-op).
      *
      * @param entityManager the JPA entity manager
      */
     public JpaCrudProvider(EntityManager entityManager) {
-        this(entityManager, OmniSearchPredicateAdapter.ofDefault());
+        this(entityManager, DefaultSearchQueryPredicateBuilder.omni());
     }
 
     // ------------------------------------------------------------
@@ -163,7 +162,7 @@ public abstract class JpaCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends EntityC
                 new EntityListQuery<>(
                     entityClass,
                     searchPredicate(search, query),
-                    sort,
+                    SearchOrders.of(searchQueryPredicateBuilder, search, sort),
                     pagination
                 ),
                 getQueryHints()
@@ -188,7 +187,8 @@ public abstract class JpaCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends EntityC
                 new EntityListQuery<>(
                     entityClass,
                     searchPredicate(search, query),
-                    sort
+                    SearchOrders.of(searchQueryPredicateBuilder, search, sort),
+                    Pagination.unpaginated()
                 ),
                 getQueryHints()
             )
@@ -206,7 +206,7 @@ public abstract class JpaCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends EntityC
             entityManager,
             entityClass,
             searchPredicate(search, query),
-            JpaOrder.by(sort),
+            SearchOrders.of(searchQueryPredicateBuilder, search, sort),
             new JpaResultHints<>(JpaResult.stream(), getQueryHints())
         ));
     }
@@ -304,14 +304,14 @@ public abstract class JpaCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends EntityC
     }
 
     /**
-     * The full-text search and RSQL predicate from the configured {@link SearchPredicateBuilder}.
+     * The full-text search and RSQL predicate from the configured {@link SearchQueryPredicateBuilder}.
      *
      * @param search normalized full-text search string, or {@code null}
      * @param query  RSQL query expression, or {@code null}
      * @return the search predicate
      */
     protected JpaPredicate<ENTITY> searchPredicate(@Nullable String search, @Nullable String query) {
-        return searchPredicateBuilder.bind(entityManager.getMetamodel(), search, query);
+        return searchQueryPredicateBuilder.bind(entityManager.getMetamodel(), search, query);
     }
 
     /**
@@ -320,24 +320,24 @@ public abstract class JpaCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends EntityC
      */
     public abstract static class ReadOnly<ENTITY, ID, OUTPUT> extends JpaCrudProvider<ENTITY, ID, Void, OUTPUT> implements ReadOnlyProvider {
 
-        public ReadOnly(EntityManager entityManager, SearchPredicateBuilder searchPredicateBuilder, Class<ENTITY> entityClass, EntityCrudEvents<ENTITY, ID, Void> events) {
-            super(entityManager, searchPredicateBuilder, entityClass, events);
+        public ReadOnly(EntityManager entityManager, SearchQueryPredicateBuilder searchQueryPredicateBuilder, Class<ENTITY> entityClass, EntityCrudEvents<ENTITY, ID, Void> events) {
+            super(entityManager, searchQueryPredicateBuilder, entityClass, events);
         }
 
-        public ReadOnly(EntityManager entityManager, SearchPredicateBuilder searchPredicateBuilder, Class<ENTITY> entityClass) {
-            super(entityManager, searchPredicateBuilder, entityClass);
+        public ReadOnly(EntityManager entityManager, SearchQueryPredicateBuilder searchQueryPredicateBuilder, Class<ENTITY> entityClass) {
+            super(entityManager, searchQueryPredicateBuilder, entityClass);
         }
 
         public ReadOnly(EntityManager entityManager, Class<ENTITY> entityClass) {
             super(entityManager, entityClass);
         }
 
-        public ReadOnly(EntityManager entityManager, SearchPredicateBuilder searchPredicateBuilder, EntityCrudEvents<ENTITY, ID, Void> events) {
-            super(entityManager, searchPredicateBuilder, events);
+        public ReadOnly(EntityManager entityManager, SearchQueryPredicateBuilder searchQueryPredicateBuilder, EntityCrudEvents<ENTITY, ID, Void> events) {
+            super(entityManager, searchQueryPredicateBuilder, events);
         }
 
-        public ReadOnly(EntityManager entityManager, SearchPredicateBuilder searchPredicateBuilder) {
-            super(entityManager, searchPredicateBuilder);
+        public ReadOnly(EntityManager entityManager, SearchQueryPredicateBuilder searchQueryPredicateBuilder) {
+            super(entityManager, searchQueryPredicateBuilder);
         }
 
         public ReadOnly(EntityManager entityManager) {

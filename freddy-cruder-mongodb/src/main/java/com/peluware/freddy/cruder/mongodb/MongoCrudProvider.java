@@ -21,7 +21,7 @@ import java.util.stream.Stream;
 /**
  * MongoDB-specific implementation of {@link EntityCrudProvider} using the MongoDB sync driver.
  *
- * <p>Delegates search and count filtering to a {@link SearchFilterBuilder}.
+ * <p>Delegates search and count filtering to a {@link SearchQueryFilterBuilder}.
  * For read queries with a global filter (soft-delete, multi-tenancy), prefer
  * {@link FilterableMongoCrudProvider}, which adds a {@code filterFilter} hook.</p>
  *
@@ -37,34 +37,34 @@ import java.util.stream.Stream;
 public abstract class MongoCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends EntityCrudProvider<ENTITY, ID, INPUT, OUTPUT> {
 
     protected final MongoDatabase mongoDatabase;
-    protected final SearchFilterBuilder searchFilterBuilder;
+    protected final SearchQueryFilterBuilder searchQueryFilterBuilder;
 
     // ------------------------------------------------------------
     // CONSTRUCTORS — explicit entityClass
     // ------------------------------------------------------------
 
-    public MongoCrudProvider(MongoDatabase mongoDatabase, SearchFilterBuilder searchFilterBuilder, Class<ENTITY> entityClass, EntityCrudEvents<ENTITY, ID, INPUT> events) {
+    public MongoCrudProvider(MongoDatabase mongoDatabase, SearchQueryFilterBuilder searchQueryFilterBuilder, Class<ENTITY> entityClass, EntityCrudEvents<ENTITY, ID, INPUT> events) {
         super(entityClass, events);
         this.mongoDatabase = mongoDatabase;
-        this.searchFilterBuilder = searchFilterBuilder;
+        this.searchQueryFilterBuilder = searchQueryFilterBuilder;
     }
 
-    public MongoCrudProvider(MongoDatabase mongoDatabase, SearchFilterBuilder searchFilterBuilder, Class<ENTITY> entityClass) {
-        this(mongoDatabase, searchFilterBuilder, entityClass, EntityCrudEvents.getDefault());
+    public MongoCrudProvider(MongoDatabase mongoDatabase, SearchQueryFilterBuilder searchQueryFilterBuilder, Class<ENTITY> entityClass) {
+        this(mongoDatabase, searchQueryFilterBuilder, entityClass, EntityCrudEvents.getDefault());
     }
 
     // ------------------------------------------------------------
     // CONSTRUCTORS — reflection-based entityClass
     // ------------------------------------------------------------
 
-    public MongoCrudProvider(MongoDatabase mongoDatabase, SearchFilterBuilder searchFilterBuilder, EntityCrudEvents<ENTITY, ID, INPUT> events) {
+    public MongoCrudProvider(MongoDatabase mongoDatabase, SearchQueryFilterBuilder searchQueryFilterBuilder, EntityCrudEvents<ENTITY, ID, INPUT> events) {
         super(events);
         this.mongoDatabase = mongoDatabase;
-        this.searchFilterBuilder = searchFilterBuilder;
+        this.searchQueryFilterBuilder = searchQueryFilterBuilder;
     }
 
-    public MongoCrudProvider(MongoDatabase mongoDatabase, SearchFilterBuilder searchFilterBuilder) {
-        this(mongoDatabase, searchFilterBuilder, EntityCrudEvents.getDefault());
+    public MongoCrudProvider(MongoDatabase mongoDatabase, SearchQueryFilterBuilder searchQueryFilterBuilder) {
+        this(mongoDatabase, searchQueryFilterBuilder, EntityCrudEvents.getDefault());
     }
 
     // ------------------------------------------------------------
@@ -146,10 +146,10 @@ public abstract class MongoCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends Entit
 
     /**
      * Builds the search filter from the given search and query strings.
-     * Delegates to {@link SearchFilterBuilder} by default. Override to customize.
+     * Delegates to {@link SearchQueryFilterBuilder} by default. Override to customize.
      */
     protected Bson buildSearchFilter(@Nullable String search, @Nullable String query) {
-        return searchFilterBuilder.build(entityClass, search, query);
+        return searchQueryFilterBuilder.build(entityClass, search, query);
     }
 
     /**
@@ -168,20 +168,20 @@ public abstract class MongoCrudProvider<ENTITY, ID, INPUT, OUTPUT> extends Entit
      */
     public abstract static class ReadOnly<ENTITY, ID, OUTPUT> extends MongoCrudProvider<ENTITY, ID, Void, OUTPUT> implements ReadOnlyProvider {
 
-        public ReadOnly(MongoDatabase mongoDatabase, SearchFilterBuilder searchFilterBuilder, Class<ENTITY> entityClass, EntityCrudEvents<ENTITY, ID, Void> events) {
-            super(mongoDatabase, searchFilterBuilder, entityClass, events);
+        public ReadOnly(MongoDatabase mongoDatabase, SearchQueryFilterBuilder searchQueryFilterBuilder, Class<ENTITY> entityClass, EntityCrudEvents<ENTITY, ID, Void> events) {
+            super(mongoDatabase, searchQueryFilterBuilder, entityClass, events);
         }
 
-        public ReadOnly(MongoDatabase mongoDatabase, SearchFilterBuilder searchFilterBuilder, Class<ENTITY> entityClass) {
-            super(mongoDatabase, searchFilterBuilder, entityClass);
+        public ReadOnly(MongoDatabase mongoDatabase, SearchQueryFilterBuilder searchQueryFilterBuilder, Class<ENTITY> entityClass) {
+            super(mongoDatabase, searchQueryFilterBuilder, entityClass);
         }
 
-        public ReadOnly(MongoDatabase mongoDatabase, SearchFilterBuilder searchFilterBuilder, EntityCrudEvents<ENTITY, ID, Void> events) {
-            super(mongoDatabase, searchFilterBuilder, events);
+        public ReadOnly(MongoDatabase mongoDatabase, SearchQueryFilterBuilder searchQueryFilterBuilder, EntityCrudEvents<ENTITY, ID, Void> events) {
+            super(mongoDatabase, searchQueryFilterBuilder, events);
         }
 
-        public ReadOnly(MongoDatabase mongoDatabase, SearchFilterBuilder searchFilterBuilder) {
-            super(mongoDatabase, searchFilterBuilder);
+        public ReadOnly(MongoDatabase mongoDatabase, SearchQueryFilterBuilder searchQueryFilterBuilder) {
+            super(mongoDatabase, searchQueryFilterBuilder);
         }
 
         @Override

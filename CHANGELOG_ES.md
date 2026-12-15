@@ -6,6 +6,66 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ---
 
+## [6.0.0] — 2026-12-15
+
+Divide la búsqueda de los providers JPA y MongoDB en dos contratos, uno para el texto libre y otro
+para la consulta RSQL, unidos por uno por defecto que aplica `AND`. Suma extensiones de búsqueda que
+mejoran la búsqueda de entidades concretas y ordenan los resultados por relevancia. Requiere
+`omni-search` 3.0.0.
+
+### Por qué 6.0.0
+
+- En `freddy-cruder-jpa`, `SearchPredicateBuilder` es ahora solo la mitad del texto libre. El contrato
+  que reciben los providers, que tomaba la búsqueda y la consulta, es `SearchQueryPredicateBuilder`.
+- En `freddy-cruder-mongodb`, lo mismo con `SearchFilterBuilder` y `SearchQueryFilterBuilder`.
+- Los constructores de todos los providers JPA y MongoDB reciben el contrato combinado, y su
+  parámetro se llama `searchQueryPredicateBuilder` y `searchQueryFilterBuilder`.
+- `OmniSearchPredicateAdapter` y `OmniSearchFilterAdapter` adaptan solo la mitad de búsqueda de
+  `omni-search`; la mitad de consulta tiene su propio adaptador.
+- `omni-search` 3.0.0 reemplaza los builders fusionados de la 2.x por un contrato por mitad.
+
+### Añadido
+
+#### `freddy-cruder-jpa`
+
+- `SearchPredicateBuilder` — la mitad del texto libre: `build(from, cb, metamodel, search)` y
+  `relevance(search)`, el orden que pone primero las mejores coincidencias (ninguno por defecto).
+- `QueryPredicateBuilder` — la mitad RSQL: `build(from, cb, metamodel, query)`.
+- `SearchQueryPredicateBuilder` — el contrato combinado, con `build(from, cb, metamodel, search,
+  query)`, `bind(...)` y `relevance(search)`.
+- `DefaultSearchQueryPredicateBuilder` — une un `SearchPredicateBuilder` y un
+  `QueryPredicateBuilder` con `AND`; la parte cuyo texto falta no restringe nada.
+  `omni()` y `omni(Set)` lo construyen sobre `omni-search`, y `extendedWith(SearchExtension...)`
+  agrega extensiones a su búsqueda.
+- `OmniSearchPredicateAdapter` y `OmniQueryPredicateAdapter` — la búsqueda y la consulta de
+  `omni-search` como `SearchPredicateBuilder` y `QueryPredicateBuilder`, con `ofDefault()`.
+- `SearchExtension` — mejora la búsqueda de un tipo de entidad, o de los subtipos de una clase o
+  interfaz: su propio `predicate` y un orden de `relevance`. Pura: recibe lo que necesita y ningún bean.
+- `ExtensibleSearchPredicateBuilder` — decora un `SearchPredicateBuilder` con extensiones
+  (`original OR extension.predicate`), también con una sola extensión. La extensión de cada clase de
+  entidad se resuelve una vez, y el builder es seguro entre hilos. Dos extensiones para el mismo
+  tipo se rechazan; dos sin relación que apliquen ambas a una entidad son un error.
+- `RelevanceOrders.startingWith` — relevancia ya hecha: empieza con el texto, luego una palabra que
+  empieza con él, luego el resto.
+- Los listados de todos los providers JPA ordenan por relevancia cuando hay búsqueda y quien llama
+  no ordenó; los empates se resuelven por `id`. `EntityListQuery` y `ListQuery` aceptan un
+  `JpaOrder` para los órdenes que un `Sort` no puede expresar.
+
+#### `freddy-cruder-mongodb`
+
+- `SearchFilterBuilder`, `QueryFilterBuilder`, `SearchQueryFilterBuilder`,
+  `DefaultSearchQueryFilterBuilder`, `OmniSearchFilterAdapter` y `OmniQueryFilterAdapter`, con los
+  mismos papeles.
+
+#### `freddy-cruder-spring-data-jpa` y `freddy-cruder-spring-data-mongodb`
+
+- Las autoconfiguraciones exponen tres beans: la mitad de búsqueda, la de consulta y la combinada.
+  Cada uno se reemplaza definiendo el propio.
+
+### Cambiado
+
+- `omni-search` 3.0.0.
+
 ## [5.2.0] — 2026-12-03
 
 Suma un gancho que completa por lotes las salidas de todos los providers, y permite que `stream`

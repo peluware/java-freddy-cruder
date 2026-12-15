@@ -3,7 +3,7 @@ package com.peluware.freddy.cruder.springframework.mongodb;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import com.mongodb.client.model.Filters;
-import com.peluware.freddy.cruder.mongodb.SearchFilterBuilder;
+import com.peluware.freddy.cruder.mongodb.SearchQueryFilterBuilder;
 import org.bson.conversions.Bson;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -46,7 +46,7 @@ class MongoSearchEngineTest {
     }
 
     /** Reconoce {@code search} como prefijo del nombre; sin búsqueda no filtra. */
-    static final SearchFilterBuilder NAME_PREFIX = new SearchFilterBuilder() {
+    static final SearchQueryFilterBuilder NAME_PREFIX = new SearchQueryFilterBuilder() {
         @Override
         public <E> Bson build(Class<E> documentClass, String search, String query) {
             return search == null ? Filters.empty() : Filters.regex("name", "^" + search);

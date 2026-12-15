@@ -44,6 +44,33 @@ public class EntityListQuery<T> extends ListQuery<T, T> {
     }
 
     /**
+     * Lists the entities of {@code entityClass} matching {@code filter}, ordered by {@code order} and
+     * paginated — for orders a {@link Sort} cannot express.
+     *
+     * @param entityClass the entity to list
+     * @param filter      the predicate to match
+     * @param order       the order to apply
+     * @param pagination  the pagination specification
+     */
+    public EntityListQuery(Class<T> entityClass, JpaPredicate<T> filter, JpaOrder<T> order, Pagination pagination) {
+        this(entityClass, filter, order, pagination, false);
+    }
+
+    /**
+     * Lists the entities of {@code entityClass} matching {@code filter}, ordered by {@code order} and
+     * paginated.
+     *
+     * @param entityClass the entity to list
+     * @param filter      the predicate to match
+     * @param order       the order to apply
+     * @param pagination  the pagination specification
+     * @param distinct    whether to deduplicate rows ({@code SELECT DISTINCT})
+     */
+    public EntityListQuery(Class<T> entityClass, JpaPredicate<T> filter, JpaOrder<T> order, Pagination pagination, boolean distinct) {
+        super(entityClass, JpaSource.root(entityClass), JpaSelection.self(), filter, JpaGroupBy.none(), order, pagination, distinct);
+    }
+
+    /**
      * Lists the entities matching {@code filter}, sorted, without pagination.
      *
      * @param entityClass the entity to list
@@ -122,6 +149,6 @@ public class EntityListQuery<T> extends ListQuery<T, T> {
 
     @Override
     public EntityListQuery<T> distinct(boolean distinct) {
-        return new EntityListQuery<>(resultClass, filter, sort, pagination, distinct);
+        return new EntityListQuery<>(resultClass, filter, order, pagination, distinct);
     }
 }
